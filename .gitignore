@@ -1,0 +1,24 @@
+# Keep the public tree allowlisted.
+/*
+!/.github/
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/scripts/
+!/src/
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/ci.yml
+scripts/*
+!scripts/ci.py
+src/*
+!src/live14.py
+!src/build_live14.py
+!src/test_live14.py
+!src/assets/
+src/assets/*
+!src/assets/aura-*.png
+!src/assets/face-*.png
+!src/assets/frozen-live.png
