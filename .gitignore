@@ -14,11 +14,13 @@
 scripts/*
 !scripts/ci.py
 src/*
-!src/live14.py
-!src/build_live14.py
-!src/test_live14.py
+!src/live15.py
+!src/tactics.py
+!src/build_live15.py
+!src/test_live15.py
 !src/assets/
 src/assets/*
 !src/assets/aura-*.png
 !src/assets/face-*.png
 !src/assets/frozen-live.png
+!src/assets/summon-*.png

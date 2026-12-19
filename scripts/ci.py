@@ -15,13 +15,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
-import build_live14 as builder
+import build_live15 as builder
 
 ASSETS = ["aura-cryo", "aura-pyro", "frozen-live", "face-agent", "face-barbara",
           "face-bennett", "face-kaeya", "face-mona", "face-mona2"]
-FILES = ["README.md", "LICENSE", ".github/workflows/ci.yml", ".gitattributes",
-         ".gitignore", "scripts/ci.py", "src/build_live14.py", "src/test_live14.py",
-         "src/live14.py"] + ["src/assets/" + n + ".png" for n in ASSETS]
+ASSETS += ["summon-"+name for name in ("0","1","2","3","shield","eye","cat","ring","mirror","field")]
+FILES = ["README.md", "LICENSE", ".github/workflows/ci.yml", ".gitattributes","src/tactics.py",
+         ".gitignore", "scripts/ci.py", "src/build_live15.py", "src/test_live15.py",
+         "src/live15.py"] + ["src/assets/" + n + ".png" for n in ASSETS]
 
 
 def check_files():
@@ -96,7 +97,7 @@ def check_builder():
 
 
 def check_strategy():
-    # Only replace live12 interfaces. All tested branches run src/live14.py.
+    # Only replace live12 interfaces. All tested branches run src/live15.py.
     from types import SimpleNamespace as NS
     @dataclass(frozen=True)
     class Member:
@@ -128,8 +129,8 @@ def check_strategy():
         left = dice.get("omni", 0) - exact - any_count
         return {"omni":left} if left >= 0 else None
 
-    def choice(kind, score, index=0, card=None):
-        return NS(kind=kind, score=score, index=index, card=card)
+    def choice(kind, score, index=0, card=None, lethal=False):
+        return NS(kind=kind, score=score, index=index, card=card, lethal=lethal)
 
     cards = {name:NS(kind=kind, cost=cost, support=kind=="katheryne", matching=True)
              for name, kind, cost in [("cake","food_heal",1), ("swap","discount",0),
@@ -138,10 +139,10 @@ def check_strategy():
         raise AssertionError("Test left the isolated policy branch")
     sys.modules.update(policy=NS(Member=Member, Board=Board, spend=spend, Choice=choice,
         CARDS=cards, PARTY_ELEMENTS=("electro","electro","dendro"), ELEMENTS=("electro","omni"),
-        NAMES=("A","B","C"), skills=lambda *args:[], choose=unexpected,
+        NAMES=("雷电将军","刻晴","柯莱"), skills=lambda *args:[], choose=unexpected,
         tuning_choice=lambda b,c,h,s:h), vision=NS(Vision=object), duel=NS(Duel=object),
         cv2=NS(), numpy=NS(), windows_game=NS(GameUnavailable=RuntimeError))
-    import live14 as m
+    import live15 as m
     def decide(board, names, **kwargs):
         hand = [NS(name=n,point=(i,0)) for i,n in enumerate(names)]
         return m.select(board,Context(**kwargs),hand)[0]
@@ -164,6 +165,24 @@ def check_strategy():
     assert m.reserve(wet,[m.Enemy(1,True,(),False,"cryo")]) < m.reserve(wet,[])
     hand = [NS(name="cake",point=(1,0)),NS(name="quick",point=(2,0))]
     assert not m.protected_tune(solo,Context(),hand,0)
+    t=m.t
+    eye,cat,mirror=t.Summon("eye",3),t.Summon("cat",2),t.Summon("mirror",0)
+    assert t.damage((eye,cat),())==4
+    assert t.damage((mirror,),("pyro",))==3 and not t.shield((mirror,))
+    assert t.shield((t.Summon("mirror",1),))==1
+    assert t.forecast((eye,),(t.Summon("ring",1),),())==(2,1)
+    threat=m.Board(0,(m.Member(4),healthy,dead),{"omni":1},opposing=(eye,cat))
+    assert decide(threat,[]).kind=="switch"
+    for names,lead in t.PRESETS.values():
+        m.configure(names,lead)
+        assert m.p.PARTY_ELEMENTS[lead]==t.HEROES[names[lead]].element
+    m.configure(*t.PRESETS["新手融化"])
+    assert m.reroll_elements(1,[healthy]*3,["cryo","omni","geo"])=={"geo"}
+    melt=m.Board(0,(healthy,dead,dead),{"omni":3},5,"cryo")
+    assert decide(melt,[]).lethal
+    assert not any(s.lethal for s in m.skills(replace(melt,opposing=(t.Summon("mirror",1),)),
+                                           Context(),0,{"omni":3}))
+    m.configure(t.DEFAULT,0)
     with tempfile.TemporaryDirectory() as tmp:
         t = datetime(2000,1,1)
         assert m.session_dir(Path(tmp),t) != m.session_dir(Path(tmp),t)

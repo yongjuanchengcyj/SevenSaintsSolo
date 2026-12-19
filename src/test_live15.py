@@ -1,6 +1,6 @@
 """Offline checks. No desktop capture or real mouse input."""
 import policy as p
-import live14 as m
+import live15 as m
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
@@ -80,6 +80,7 @@ def check(assets,local=False):
     test('强制选人跳过冻结',d.replace_member((dead,ice,hurt)) and picks[-1]==2)
     test('只剩冻结也可被迫选人',d.replace_member((dead,dead,ice)) and picks[-1]==2)
     check_cards(test,board,move,dead,hurt,well,ice)
+    check_lineups(test,board,move,dead,well,Game)
     if local:
         import os
         if not os.getenv('SOLO_REPLAY_DIR'):
@@ -95,6 +96,9 @@ def check(assets,local=False):
         test('水附着及后台凯亚',b.party[2].auras==('hydro',) and
              not b.party[2].frozen and move(b).kind=='switch')
         b=V.board(jean('70-board'))
+        test('实拍双方歌声之环和雷草双召唤',[(s.kind,s.uses) for s in b.own]==[('eye',1),('cat',1)]
+             and [(s.kind,s.uses) for s in b.opposing]==[('ring',1)])
+        test('实拍蒲公英领域',V.board(jean('115-board')).opposing[0].kind=='field')
         test('换轮解冻',not b.party[2].frozen and not b.party[2].auras)
         test('前台水后台草',b.target_auras==('hydro',) and
              [e.auras for e in b.enemies if not e.active]==[('dendro',),('dendro',)])
@@ -143,6 +147,8 @@ def check(assets,local=False):
         slot,team=V.members(kae('57'))
         test('凯亚局柯莱冻结',slot==2 and team[2].frozen and team[2].hp==6)
         b=V.board(kae('72'))
+        test('实拍虚影耗尽减伤仍在场',b.opposing[0].kind=='mirror' and b.opposing[0].uses==0)
+        test('实拍虚影减伤仍有效',m.t.shield(V.board(frame('settlement','101-board')).opposing)==1)
         test('雷电将军冻结后换人',b.active==0 and b.party[0].frozen and move(b).kind=='switch')
         for n in ('75','76','77','78'):
             b=V.board(kae(n))
@@ -209,6 +215,76 @@ def check(assets,local=False):
         test('凯亚结算首帧胜利',V.phase(end).phase=='end' and V.settlement(end)=='胜利')
         check_sessions(test,end,V)
     return ok
+
+def check_lineups(test,board,move,dead,well,Game):
+    from types import SimpleNamespace
+    t=m.t
+    eye=t.Summon('eye',3)
+    cat=t.Summon('cat',2)
+    shield=t.Summon('mirror',1)
+    empty=t.Summon('mirror',0)
+    ring=t.Summon('ring',2)
+    test('耗尽虚影仍有水伤',t.damage((empty,),('pyro',))==3 and not t.shield((empty,)))
+    test('未知次数防止误报击倒',t.shield((t.Summon('mirror',None),))==1)
+    test('未知卡不捏造伤害',t.damage((t.Summon('unknown',2),),())==0)
+    test('次数不是本轮触发次数',t.damage((eye,),())==1)
+    test('按顺序结算雷草激化',t.damage((eye,cat),())==4)
+    test('草冰共存只消耗一次附着',t.hit('pyro',('cryo','dendro'))==(2,('dendro',)))
+    test('歌声之环治疗并考虑自挂水',t.forecast((eye,),(ring,),())==(2,1))
+    b=board(m.Member(4,True),well,dead,dice={'geo':1})
+    test('无危险不浪费骰子',move(b).kind=='end')
+    test('防回合末召唤击倒',move(replace(b,opposing=(eye,cat))).kind=='switch')
+    test('召唤致死时主动回血',move(replace(b,opposing=(eye,cat),dice={'omni':2}),
+         hand=[p.Card('蒙德土豆饼',(99,900))]).kind=='card')
+    b=board(well,well,dead,active=1,hp=3)
+    test('虚影扣减防假斩杀',move(b).lethal and not move(replace(b,opposing=(shield,))).lethal)
+    test('零次虚影不再抵扣',move(replace(b,opposing=(empty,))).lethal)
+    test('召唤伤害不计作即时击倒',not move(replace(b,opponent_hp=4,own=(eye,))).lethal)
+    b=board(replace(well,burst=True),dead,dead,hp=4)
+    test('眼在场增幅爆发',move(replace(b,own=(eye,))).lethal and not move(b).lethal)
+    test('不重复召唤雷眼',move(replace(board(well,dead,dead),own=(eye,))).index==3)
+    c=p.Context()
+    c.summoned={'oz':2}
+    test('奥兹标记为估计',m.estimated_summons(b,c).own[0].slot<0)
+    c.round=3
+    test('奥兹到期',not m.estimated_summons(b,c).own)
+    try:
+        try:m.configure(('凯亚','凯亚','砂糖'),1)
+        except ValueError:test('拒绝重复角色',True)
+        else:raise AssertionError('重复角色')
+        for key,(names,lead) in t.PRESETS.items():
+            m.configure(names,lead)
+            test(key+'阵容同步',m.vision.BURST_ENERGY==tuple(t.HEROES[n].energy for n in names)
+                 and m.duel.NAMES==names and m.duel.PARTY_ELEMENTS==p.PARTY_ELEMENTS)
+            d=m.Duel(Game(),object(),lambda s:None)
+            picks=[]
+            d.select_member=lambda i:picks.append(i) or True
+            test(key+'首发',d.observe(None,SimpleNamespace(phase='pick')) and picks==[lead]
+                 and d.last_active==lead)
+        m.configure(*t.PRESETS['新手融化'])
+        test('新手凯亚首投留冰',m.reroll_elements(1,[well]*3,['cryo','omni','geo'])=={'geo'})
+        test('凯亚爆发需要四冰',not any(s.index==1 for s in m.skills(
+             board(well,replace(well,burst=True),well),p.Context(),1,{'cryo':3})))
+        test('迪卢克融化击倒',move(board(well,dead,dead,hp=5,target='cryo')).lethal)
+        r=move(board(well,well,dead,active=1,target='cryo',dice={'pyro':3,'cryo':3}))
+        test('已挂冰考虑切迪卢克融化',r.kind=='switch' and r.index==0)
+        c=p.Context()
+        c.blades=3
+        r=move(board(well,well,dead,active=1,dice={'geo':1},hp=2),c)
+        test('寒冰之棱切换击倒',r.kind=='switch' and r.index==0)
+        test('寒冰之棱先消耗虚影减伤',m.after_switch(replace(b,opposing=(shield,)),c).opponent_hp==3)
+        test('迪卢克满能量爆发',move(board(replace(well,burst=True),dead,dead,hp=8)).lethal)
+        test('砂糖普攻不可当成二点物理',not move(board(dead,dead,well,active=2,
+             hp=2,dice={'anemo':1,'geo':2})).lethal)
+        test('砂糖扩散不算直接加伤',not move(board(dead,dead,well,active=2,hp=4,target='pyro')).lethal)
+        m.configure(('砂糖','迪卢克','凯亚'),2)
+        test('交换位置后按角色判断火伤',move(board(dead,well,dead,active=1,hp=5,target='cryo')).lethal)
+        test('凯亚第三位首投保留冰',m.reroll_elements(2,[well]*3,['cryo','omni','geo'])=={'geo'})
+        m.configure(('莫娜','班尼特','芭芭拉'),0)
+        test('芭芭拉不会把治疗当伤害',not any(s.lethal for s in m.skills(
+             board(well,well,replace(well,burst=True),hp=5),p.Context(),2,{'omni':4})))
+    finally:
+        m.configure(t.DEFAULT,0)
 
 def check_cards(test,board,move,dead,hurt,well,ice):
     from types import SimpleNamespace
@@ -351,6 +427,13 @@ def check_sessions(test,end,vision):
             app.Duel=Match
             app.Vision=lambda path:vision
             ui=app.App(root)
+            ui.slots[1].set('雷电将军')
+            ui.start_button.invoke()
+            test('界面拒绝重复选择',ui.worker is None and not games)
+            ui.preset.set('新手融化')
+            ui.preset.event_generate('<<ComboboxSelected>>')
+            test('界面一键新手队',tuple(w.get() for w in ui.slots)==m.t.PRESETS['新手融化'][0]
+                 and ui.leader.current()==1)
             def play(screens=False):
                 ui.save_frames.set(screens)
                 ui.start_button.invoke()
@@ -359,6 +442,9 @@ def check_sessions(test,end,vision):
                 ui.refresh()
                 return ui.log.get('1.0','end')
             a=play(True)
+            test('记录首发和阵容','首发 凯亚' in a and '迪卢克' in a and ui.team_file.is_file())
+            ui.preset.set('雷草激化')
+            ui.preset.event_generate('<<ComboboxSelected>>')
             ui.messages.put('延迟的旧消息')
             b=play()
             test('同一窗口清空旧日志和排队消息','样本 0' in a and '样本 1' in b
