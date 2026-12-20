@@ -37,6 +37,39 @@ def check():
         try: p.generate(**invalid)
         except ValueError: pass
         else: raise AssertionError('invalid team accepted')
+    import collection_scan as cs
+    import tempfile
+    from collections import Counter
+    with tempfile.TemporaryDirectory() as tmp:
+        folder=Path(tmp)
+        stock=cs.read_stock(folder,p.rows.values())
+        assert stock=={} and sum(cs.availability(stock,p.rows.values(),True).values())==0
+        (folder/'deck-stock.json').write_text(json.dumps({'333006':2,'322001':1}),encoding='utf8')
+        stock=cs.read_stock(folder,p.rows.values())
+        assert '333006' not in stock and stock['322001']==[1,'旧版限制']
+        seen={}
+        cs.merge_seen(seen,[('333006',2),('甘雨',1),('333006',2)])
+        assert seen=={'333006':2,'甘雨':1}
+        cs.merge_seen(seen,[('333006',1)])
+        cs.combine(stock,seen)
+        assert stock['333006'][1]=='待核对'
+        stock['322001']=[0,'手动']
+        cs.combine(stock,{'322001':2,'333006':1})
+        cs.combine(stock,{'333006':2},'牌组')
+        cs.save_stock(folder,stock)
+        assert cs.read_stock(folder,p.rows.values())==stock
+        limited=cs.availability(stock,p.rows.values(),True)
+        assert limited['322001']==0 and limited['333006']==2 and limited['甘雨']==1
+        assert not limited['刻晴']
+    lightning=p.generate(slots=('雷电将军','刻晴','柯莱'))[2]
+    assert 331401 in lightning['cards'] and 331402 in lightning['cards']
+    assert set(lightning['cards'])-set(WEIGHTS)
+    pyro=p.generate(slots=('迪卢克','凯亚','砂糖'))[2]
+    assert 331401 not in pyro['cards'] and 331402 not in pyro['cards']
+    assert 312028 in lightning['cards'] and 312028 not in pyro['cards']
+    assert sum((Counter(lightning['cards'])&Counter(pyro['cards'])).values())<24
+    decks.extend([lightning,pyro])
+
     command="""import {validate} from './db.mjs'
 import {staticEncode,staticDecode} from '@gi-tcg/assets-manager'
 import {readFileSync} from 'node:fs'

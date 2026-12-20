@@ -5,7 +5,7 @@ import json
 import subprocess
 import tactics as t
 
-# Only cards with an existing client policy are automatic picks.
+# The following weights are used exclusively in the live-compatible modes.
 # Priorities keep a mix of dice fixing, healing, movement, draw and protection.
 WEIGHTS={
     332001:100,332004:99,333006:98,332002:96,332006:95,333003:93,
@@ -15,7 +15,7 @@ WEIGHTS={
     331401:103,214071:90,214031:89,332008:87,332007:80}
 SLOT_BOUND={214031,214071,332007,332008,331401}
 STARTERS={'迪卢克','凯亚','砂糖','菲谢尔'}
-MODES=('全卡库','新手优先','综合推荐','雷草激化','按主界面阵容')
+MODES=('全卡库','新手优先','实战优先','雷草激化','按主界面阵容')
 ELEMENTS={'electro':'雷','dendro':'草','hydro':'水','anemo':'风','pyro':'火','cryo':'冰'}
 REACTIONS={frozenset(k):v for k,v in [
     (('electro','dendro'),('激化',11)),(('cryo','electro'),('超导',10)),
@@ -69,6 +69,59 @@ def options(mode,slots,lead,owned,current):
     if not result: raise ValueError('阵容、固定位置与收藏冲突，请调整筛选条件')
     return sorted(result,key=lambda x:-x[0])
 
+def card_values(meta,team):
+    """Score synergies for the full pool independently of the live input adapter."""
+    texts=[meta[n]['text'] for n in team]
+    elements=[next(tag[8:] for tag in meta[n]['tags'] if tag.startswith('ELEMENT_')) for n in team]
+    count=len(set(elements))
+    summons=sum('召唤' in text for text in texts)
+    heal=any('治疗' in text for text in texts)
+    piercing=any('穿透' in text for text in texts)
+    switch=any('切换' in text for text in texts)
+    attacks=sum('普通攻击' in text and text.count('普通攻击')>=2 for text in texts)
+    values={}
+    def push(ids,w,reason):
+        for i in ids: values[i]=(w,reason)
+    push((332001,),85 if count>1 else 79,'修正元素骰')
+    push((332004,),83,'补充手牌')
+    push((333006,333003),71 if heal else 82,'已有治疗，减少料理' if heal else '补足治疗和减伤')
+    push((321005,321006),60 if heal else 75,'回合结束治疗')
+    push((332013,),71,'应对敌方召唤物')
+    push((332002,332006),89 if switch else 78,'衔接切换效果' if switch else '节省切换资源')
+    push((321004,323003,322012),87 if switch else 65,'换人触发收益')
+    push((322002,),62 if any('快速行动' in x for x in texts) else 78,'提供快速切换')
+    push((322008,322001),74,'跨回合调度骰子')
+    push((332008,322011),76,'加速充能')
+    push((332012,321025,333019),92 if summons>=2 else (67 if summons else 5),'延长召唤物或利用召唤数量')
+    push((332014,),25 if summons else 72,'移除双方召唤物')
+    push((322009,),88 if piercing else 73,'穿透伤害与元素反应过牌')
+    push((312005,311104),86 if count>=2 else 60,'元素反应收益')
+    push((312018,),91 if count==3 else 68,'三元素队回收骰子和补牌')
+    push((312028,),90 if 'DENDRO' in elements else 15,'草伤或草元素反应积累资源')
+    push((333001,333008),86 if attacks else 62,'普通攻击收益')
+    return values
+
+def full_score(r,values):
+    i=r['id']
+    text=r['text']
+    if r.get('owner'): return 88,'所选角色的专属天赋'
+    if 'RESONANCE' in r['tags']: return (98 if '交织' in r['name'] else 93),'阵容满足共鸣条件'
+    if i in values: return values[i]
+    if r.get('requires'): return 79,'阵营或元素配合'
+    score=49
+    reasons=[]
+    for keyword,value,reason in [('抓',8,'补牌'),('治疗',7,'治疗'),('生成',4,'资源'),('少花费',6,'减费')]:
+        if keyword in text:
+            score+=value
+            reasons.append(reason)
+    if 'WEAPON' in r['tags']:
+        score+=10
+        reasons.append('有适用武器角色')
+    if not r['cost']: score+=4
+    if '才能打出' in text: score-=5
+    return score,'、'.join(reasons) or '可用牌补位'
+
+
 class Planner:
     def __init__(self,data):
         self.rows={r['id']:r for r in data['rows'] if r['deck']}
@@ -87,7 +140,7 @@ class Planner:
         meta={n:self.rows[self.all_heroes[n]] for n in pool}
         element={n:next(k[8:].lower() for k in v['tags'] if k.startswith('ELEMENT_')) for n,v in meta.items()}
         ability={n:3*('召唤' in v['text'])+2*('治疗' in v['text'])+2*('穿透' in v['text'])
-                 +4*('快速行动' in v['text'])+2*('充能' in v['text'])+2*(n in self.heroes) for n,v in meta.items()}
+                 +4*('快速行动' in v['text'])+2*('充能' in v['text']) for n,v in meta.items()}
         # Beam search keeps a variety of elemental pairs without enumerating half a million triples.
         def rank(team):
             els=[element[n] for n in team]
@@ -97,8 +150,6 @@ class Planner:
                 if 'anemo' in (a,b) and set((a,b))&{'electro','hydro','pyro','cryo'}: effects['扩散']=4
                 if 'geo' in (a,b) and set((a,b))&{'electro','hydro','pyro','cryo'}: effects['结晶']=4
             value=sum(ability[n] for n in team)+sum(effects.values())+4*(len(set(els))<len(els))
-            # Prioritize lineups for which we have a tested live policy if otherwise close.
-            if all(n in self.heroes for n in team): value+=5
             return value,'、'.join(effects) or '元素配合'
         beams=[tuple(fixed)]
         for _ in range(3-len(fixed)):
@@ -122,6 +173,7 @@ class Planner:
             ids=[self.all_heroes[n] for n in names]
             tags=Counter(k for n in names for k in meta[n]['tags'])
             summon=any('召唤' in meta[n]['text'] for n in names)
+            values=card_values(meta,names)
             items=[]
             for i in self.actions:
                 r=self.rows[i]
@@ -132,36 +184,30 @@ class Planner:
                 if 'WEAPON' in kind and not any(tags[k] for k in kind if k.startswith('WEAPON_')): continue
                 count=min(1 if 'LEGEND' in kind else 2, 2 if owned is None else owned.get(str(i),0))
                 if not count: continue
-                w=WEIGHTS.get(i,48)
-                if i not in WEIGHTS:
-                    text=r['text']
-                    w+=8*('治疗' in text)+9*('抓' in text)+6*('元素骰' in text)+4*('切换' in text)
-                    if r['cost']=='': w+=5
-                    if 'WEAPON' in kind or 'ARTIFACT' in kind: w+=7
-                if r.get('owner'): w=90 if i in WEIGHTS else 76
-                if 'RESONANCE' in kind: w=104 if '交织' in r['name'] else 90
-                if i==332012: w=85
-                if i not in WEIGHTS and all(n in self.heroes for n in names): w-=12
-                if i in SLOT_BOUND and names!=t.DEFAULT: w-=30
+                w,_=full_score(r,values)
                 for j in range(count):
-                    items.append((w-j*(14 if r['type']!='事件' or r.get('owner') else 4),i))
+                    items.append((w-j*(16 if r['type']!='事件' or r.get('owner') else 6),i))
             maximum=max(maximum,len(items))
             if len(items)<30: continue
             items.sort(reverse=True)
             chosen=[]
             deferred=[]
-            supports=0
+            groups=Counter()
             legend=False
             for w,i in items:
                 r=self.rows[i]
                 if 'LEGEND' in r['tags']:
                     if legend: continue
                     legend=True
-                if r['type']=='支援':
-                    supports+=1
-                    if supports>9:
-                        deferred.append((w,i))
-                        continue
+                group=r['type']
+                if r.get('owner'): group=r['owner']
+                if 'FOOD' in r['tags']: group='料理'
+                if 'WEAPON' in r['tags']: group='武器'
+                cap={'支援':8,'装备':3,'料理':5,'武器':2}.get(group,1 if isinstance(group,int) else 30)
+                if groups[group]>=cap:
+                    deferred.append((w,i))
+                    continue
+                groups[group]+=1
                 chosen.append((w,i))
                 if len(chosen)==30: break
             chosen=(chosen+deferred)[:30]
@@ -233,20 +279,10 @@ def deck_page(app,book,page,inventory,data,client,apply,dispatch,root):
     tk,ttk=app.tk,app.ttk
     planner=Planner(data)
     state={}
-    file=app.DATA/'deck-stock.json'
-    try:
-        saved=json.loads(file.read_text(encoding='utf8'))
-        if not isinstance(saved,dict): saved={}
-    except (ValueError,OSError): saved={}
-    stock={}
-    records={}
-    for i,r in planner.rows.items():
-        hero=r['type']=='角色'
-        key=r['name'] if hero else str(i)
-        maximum=1 if hero or 'LEGEND' in r['tags'] else 2
-        records[str(i)]=(r,key,maximum)
-        amount=saved.get(key,maximum)
-        stock[key]=amount if type(amount)==int and 0<=amount<=maximum else maximum
+    import collection_scan as cs
+    records={str(i):(r,cs.key_for(r),cs.limit(r)) for i,r in planner.rows.items()}
+    entries=cs.read_stock(app.DATA,planner.rows.values())
+    strict=tk.BooleanVar(master=page,value=bool(entries))
 
     def bar(parent):
         frame=ttk.Frame(parent)
@@ -282,6 +318,7 @@ def deck_page(app,book,page,inventory,data,client,apply,dispatch,root):
     slots=[combo(top,['自动',*planner.all_heroes],11) for _ in range(3)]
     lead=combo(top,['自动首发','左侧首发','中间首发','右侧首发'],10)
     row=bar(page)
+    place(ttk.Checkbutton(row,text='仅用已确认收藏',variable=strict,command=lambda:clear()))
     heading=label(row,'')
     heading.configure(font=('Microsoft YaHei UI',11,'bold'))
     caption=ttk.Label(page,wraplength=805)
@@ -310,39 +347,44 @@ def deck_page(app,book,page,inventory,data,client,apply,dispatch,root):
     def build():
         clear()
         try:
+            stock=cs.availability(entries,planner.rows.values(),strict.get())
             current=client[0]() if client else (t.DEFAULT,0)
             names,why,deck=planner.generate(mode.get(),tuple('' if w.current()==0 else w.get() for w in slots),
                 lead.current()-1 if lead.current()>0 else None,stock,current)
             share_code=share(root,deck)['code']
             stats=Counter(deck['cards'])
+            reasons=card_values({n:planner.rows[i] for n,i in zip(names,deck['characters'])},names)
+            state['why_card']={}
             unsupported=0
             for i,n in stats.items():
                 r=planner.rows[i]
                 manual=i not in WEIGHTS or (i in SLOT_BOUND and names!=t.DEFAULT)
                 if manual: unsupported+=n
+                reason=full_score(r,reasons)[1] if mode.get()=='全卡库' else '已有实战出牌规则'
+                state['why_card'][i]=reason
                 cards.insert('','end',iid=str(i),values=(r['type'],r['name'],n,r['cost'] or '0',
-                    ('[手动] ' if manual else '')+r['text'].split('\n')[0]))
+                    ('[手动] ' if manual else '')+reason+'   '+r['text'].split('\n')[0]))
             code.set(share_code)
             state.update(deck=deck,names=names,why=why)
             live=all(n in t.HEROES for n in names)
             heading.configure(text='   /   '.join(names)+'      首发 '+names[deck['lead']]+'     '+why+'     30 / 30')
             note=('其中 '+str(unsupported)+' 张需手动使用。' if unsupported else '行动牌均有实战规则。') if live else '含实战助手未支持的角色，可在游戏中手动对局或离线试打。'
-            caption.configure(text=note+'   默认视作全拥有，缺牌可到「我的卡牌」修改数量，或选牌点「缺一张」。')
+            caption.configure(text=note+('  仅用已确认收藏。' if strict.get() else '  全卡库试配，不代表已拥有。可在「我的卡牌」扫描。'))
             for b in actions: b.configure(state='normal')
             if not live or not client: sync.configure(state='disabled')
             if not dispatch: send.configure(state='disabled')
             msg('在原神打开新的空白牌组后再导入。可双击行动牌查看详细说明。')
         except Exception as exc:
             heading.configure(text='暂时无法生成完整牌组')
-            msg(str(exc))
+            msg(str(exc)+('  可在「我的卡牌」扫描或取消勾选来试配。' if strict.get() else ''))
     def detail(event):
         if cards.selection():
             r=planner.rows[int(cards.selection()[0])]
-            msg(r['name']+'    '+r['text'].replace('\n',' '))
+            msg(r['name']+'    '+state['why_card'][r['id']]+'    '+r['text'].replace('\n',' '))
     def show_missing():
         if not cards.selection(): return msg('先选中一张缺少的行动牌。')
         i=cards.selection()[0]
-        stock[i]=max(0,state['deck']['cards'].count(int(i))-1)
+        entries[i]=[max(0,state['deck']['cards'].count(int(i))-1),'手动']
         save()
         build()
     def sync_live():
@@ -368,52 +410,96 @@ def deck_page(app,book,page,inventory,data,client,apply,dispatch,root):
     for widget in [mode,*slots,lead]:
         widget.bind('<<ComboboxSelected>>',clear)
 
+    note_stock=ttk.Label(inventory,text='',wraplength=826)
+    note_stock.pack(anchor='w',pady=3)
+    def notify(text): note_stock.configure(text=text)
     line=bar(inventory)
     label(line,'搜索')
-    query=place(ttk.Entry(line,width=22))
-    group=combo(line,['全部','角色','事件','支援','装备','已限制'],9)
+    query=place(ttk.Entry(line,width=17))
+    group=combo(line,['全部','角色','事件','支援','装备','已确认','待核对','未知','已限制'],10)
     info=label(line,'')
-    listing=table(inventory,[('类型',80),('牌名',255),('可用数量',85),('编号',95),('入组上限',85)],12)
+    listing=table(inventory,[('类型',65),('牌名',205),('可用数量',75),('来源',98),('编号',86),('入组上限',75)],10)
     def refresh(event=None):
         listing.delete(*listing.get_children())
         q=query.get().strip()
         g=group.get()
+        actual=cs.availability(entries,planner.rows.values(),True)
         for i,(r,key,maximum) in records.items():
-            if g=='已限制' and stock[key]==maximum: continue
-            if g not in ('已限制','全部',r['type']): continue
+            value,kind=entries.get(key,(None,'未知'))
+            if g=='已限制' and (value is None or value>=maximum): continue
+            if g=='已确认' and not actual[key]: continue
+            if g not in ('已限制','已确认','全部',kind,r['type']): continue
             if q and q not in r['name'] and q not in i: continue
-            listing.insert('','end',iid=i,values=(r['type'],r['name'],stock[key],i,maximum))
-        info.configure(text=f'{len(listing.get_children())} 项   仅在本机保存，未读取游戏账号')
+            number='—' if kind in ('待核对','未知') else value
+            listing.insert('','end',iid=i,values=(r['type'],r['name'],number,kind,i,maximum))
+        heroes=sum(actual[k] for k in planner.all_heroes)
+        n=sum(actual.values())-heroes
+        info.configure(text=f'已确认 {heroes} 名角色 / {n} 张行动牌    显示 {len(listing.get_children())} 项')
     def save():
-        file.parent.mkdir(exist_ok=True,parents=True)
-        tmp=file.with_suffix('.tmp')
-        tmp.write_text(json.dumps(stock,ensure_ascii=False),encoding='utf8')
-        tmp.replace(file)
         clear()
         refresh()
+        try:
+            cs.save_stock(app.DATA,entries)
+            return True
+        except OSError as exc:
+            notify('仅在当前窗口有效，保存失败 '+str(exc))
+            return False
     def adjust(value):
-        if not listing.selection(): return
+        if not listing.selection(): return notify('先在列表中选一张牌')
         i=listing.selection()[0]
         r,key,maximum=records[i]
-        stock[key]=min(maximum,value)
-        save()
+        if value is None: entries.pop(key,None)
+        else: entries[key]=[min(maximum,value),'手动']
+        if not save(): return
         if listing.exists(i):
             listing.selection_set(i)
             listing.see(i)
-    def reset(value):
-        for _,key,maximum in records.values(): stock[key]=min(value,maximum)
-        save()
+        notify('已更新 '+r['name']+'。手动记录优先，恢复未知可重新扫描。')
+    def accept(seen,report):
+        cs.combine(entries,seen)
+        strict.set(True)
+        if not save(): return
+        unknown=sum(c['key'] is None for page in report for c in page['cards'])
+        missed=sum(val[1]=='待核对' for val in entries.values())
+        notify(f'已处理 {len(report)} 屏，匹配 {len(seen)} 种，未识别卡面 {unknown} 次，数量待核对 {missed} 种。请核实列表是否到底。')
+    def scan(auto):
+        try:
+            if not client: raise ValueError('请从助手主界面进入')
+            cs.launch(app,client[2],inventory.winfo_toplevel(),root,list(planner.rows.values()),auto,notify,accept)
+        except Exception as exc: notify(str(exc))
+    def import_owned():
+        try:
+            raw=paste.get().strip()
+            if len(raw)!=68: raise ValueError('请粘贴自己已拥有全部卡牌的牌组分享码')
+            deck=share(root,raw)
+            ids=deck['characters']+deck['cards']
+            counts=Counter(ids)
+            if (len(set(deck['characters']))!=3 or any(i not in planner.rows or n>cs.limit(planner.rows[i])
+                    or (planner.rows[i]['type']=='角色')!=(i in deck['characters']) for i,n in counts.items())):
+                raise ValueError('牌组与当前卡库不匹配')
+            cs.combine(entries,{cs.key_for(planner.rows[i]):n for i,n in counts.items()},'牌组')
+            strict.set(True)
+            if not save(): return
+            paste.delete(0,'end')
+            notify('已将这套牌的数量作为持有下限，多套牌取最大值，不累加。')
+        except Exception as exc: notify(str(exc))
     row=bar(inventory)
+    btn(row,'自动扫描两页',lambda:scan(True))
+    btn(row,'扫当前屏',lambda:scan(False))
     for count in (0,1,2): btn(row,f'设为 {count} 张',lambda n=count:adjust(n))
-    btn(row,'全部按满额',lambda:reset(2))
-    btn(row,'全部设为 0',lambda:reset(0))
+    btn(row,'恢复未知',lambda:adjust(None))
     def generate():
         book.select(page)
         build()
     btn(row,'返回并配队',generate)
-    ttk.Label(inventory,text='默认按满额推荐，可逐张修改。角色只能选 0 或 1。修改后自动保存，所有模式均遵循此处的上限。').pack(anchor='w')
+    row=bar(inventory)
+    label(row,'本人已拥有的牌组码')
+    paste=place(ttk.Entry(row,width=54))
+    btn(row,'按牌组补录',import_owned)
+    ttk.Label(inventory,text='扫描前打开 16:10 空白牌组，取消筛选。仅保存下方卡牌区域和结果到本机。未识别的牌不会算作已拥有。').pack(anchor='w')
     query.bind('<KeyRelease>',refresh)
     group.bind('<<ComboboxSelected>>',refresh)
+    notify('自动扫描会切换两个标签并滚动列表。也可手动翻页后只扫当前屏。请勿在扫描中操作游戏。')
     refresh()
     clear()
     return build

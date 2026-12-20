@@ -7,7 +7,9 @@ def read(vision,frame):
     rows,_=vision.ocr(frame,text_score=.65)
     result=[]
     for box,text,score in rows or []:
-        if score<.70: continue
+        try: score=float(score)
+        except (ValueError,TypeError): continue
+        if not .70<=score<=1: continue
         x,y=[round(sum(k)/len(k)) for k in zip(*box)]
         result.append((re.sub(r'\s+','',str(text)),x,y))
     return result
@@ -92,15 +94,31 @@ def start(app,ui,root,win,code,msg):
 
 def top_counts(rows):
     def count(start,end,total):
+        values=set()
         for s,x,y in rows:
             if start<x<end and y<108:
-                m=re.fullmatch(r'[^0-9]*([0-9]{1,2})/'+str(total),s)
-                if m: return int(m.group(1))
+                m=re.fullmatch(r'[^0-9]*([0-9]{1,2})/'+str(total),s.replace('／','/'))
+                if m: values.add(int(m.group(1)))
+        if len(values)==1: return values.pop()
     return count(1460,1580,3),count(1600,1720,30)
 
 def editor(rows):
     return any('保存' in s and x>1450 and y>920 for s,x,y in rows) and any(
-        '牌组外观' in s or ('筛选' in s and y>920) for s,x,y in rows)
+        '牌组外观' in s or ('筛选' in s and y>920) or ('加入牌组' in s and 160<y<420) for s,x,y in rows)
+
+def editor_rows(vision,frame):
+    rows=read(vision,frame)
+    for total,left,right in ((3,1494,1555),(30,1628,1708)):
+        for pad in (0,5):
+            for text,conf in vision.read_text(frame,(left-pad,24-pad,right+pad,64+pad),line=True):
+                if float(conf)>=.78:
+                    rows.append((re.sub(r'\s+','',text),(left+right)//2,43))
+            if top_counts(rows)[int(total==30)] is not None: break
+    if not editor(rows):
+        for left,right in ((132,218),(1685,1783)):
+            for text,conf in vision.read_text(frame,(left,1001,right,1052),line=True):
+                if float(conf)>=.78: rows.append((text.replace(' ',''),(left+right)//2,1026))
+    return rows
 
 def menu(rows):
     return find([r for r in rows if r[1]>1200 and r[2]<700],
@@ -112,12 +130,7 @@ def empty(rows):
 def transfer(game,vision,code,send=check_clipboard):
     def observe():
         frame=game.capture()
-        rows=read(vision,frame)
-        if (editor(rows) or dialog(rows)) and None in top_counts(rows):
-            for x1,x2 in ((1494,1555),(1628,1708)):
-                for text,conf in vision.read_text(frame,(x1,24,x2,64),line=True):
-                    if conf>=.78: rows.append((text.replace(' ',''),(x1+x2)//2,43))
-        return rows
+        return editor_rows(vision,frame)
     def click(point):
         game.click(point)
         game.delay(.9)
@@ -167,6 +180,7 @@ def check_import():
     blank=[('0/3',1523,43),('0/30',1667,43),('更改牌组外观',1650,180),('保存',1730,1030)]
     assert empty(blank) and not empty(blank[1:])
     assert not empty([('1/3',1523,43),*blank[1:]])
+    assert not empty([('1/3',1523,43),*blank])
     assert not empty([*blank,('覆盖已有牌组',960,420)])
     assert menu([('导入牌组',1620,185)])==(1620,185)
     assert not menu([('保存',1600,250)])
@@ -195,7 +209,8 @@ def check_import():
         def delay(self,seconds): pass
         def read_text(self,*args,**kwargs): return []
         def ocr(self,rows,text_score):
-            return [([(x,y)]*4,s,1.) for s,x,y in rows],0
+            return [([(x,y)]*4,s,'0.99') for s,x,y in rows]+[([(0,0)]*4,'覆盖',v)
+                    for v in ('nan','0.1','bad',None)],0
     example=Fake([blank,blank+[('使用分享码导入牌组',1590,155)],popup,filled,done])
     assert '30 张' in transfer(example,example,'test',lambda _:None)
     assert example.pressed==[(1756,43),(1590,155),(770,735),(1180,735)]

@@ -1,6 +1,6 @@
 """Offline checks. No desktop capture or real mouse input."""
 import policy as p
-import live17 as m
+import live18 as m
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
@@ -25,6 +25,34 @@ def check(assets,local=False):
         test('分享码回读',len(planner.share(m.lab.ROOT,deck)['code'])>30)
         m.deck_import.check_import()
         test('牌组页面保护',True)
+        import collection_scan as cs
+        import sys
+        scanroot=m.lab.ROOT
+        if (scanroot/'faces.json').exists():
+            ix=cs.Index(scanroot,list(plan.rows.values()))
+            test('卡面特征索引',sum(len(v[0]) for v in ix.groups.values())==637)
+            probe=np.full((1080,1920,3),34,np.uint8)
+            probe[82:86,966:1048]=[160,200,220]
+            test('行动牌页',not cs.is_hero(probe))
+            class Editor:
+                def ocr(self,frame,text_score):
+                    return [([(x,1020)]*4,label,'0.96') for x,label in ((1720,'保存'),(135,'筛选'))],0
+                def read_text(self,frame,box,line):
+                    return [('0/3' if box[0]<1600 else '0/30','0.98')]
+            test('兼容文本置信度与局部计数',cs.blank(probe,Editor()) is False)
+            for n,x in enumerate((211,398)):
+                cv2.rectangle(probe,(x-83,583),(x+83,834),(160,211,240),3)
+                cv2.rectangle(probe,(x-15,836),(x+15,862),(145,192,220),-1)
+                cv2.putText(probe,str(n+1),(x-6,855),cv2.FONT_HERSHEY_SIMPLEX,.57,(28,30,46),2,cv2.LINE_AA)
+                test('底部数量'+str(n+1),cs.quantity(probe,x,V)==n+1)
+            test('边框定位',cs.centers(probe)==[211,398])
+            test('拒绝空白卡面',ix.identify(probe[582:836,127:295],False)[0] is None)
+            test('未确认不计入收藏',not any(cs.availability({},plan.rows.values(),True).values()))
+            taken={}
+            cs.merge_seen(taken,[('333006',2),('333006',2)])
+            test('重复卡不相加',taken=={'333006':2})
+            cs.merge_seen(taken,[('333006',1)])
+            test('数量冲突复核',taken['333006'] is None)
     if rows:
         test('离线行动牌数据',len(list(m.lab.lookup(rows,'可入组行动牌','')))==489)
         test('离线衍生卡搜索',any(r['id']==114031 for r in m.lab.lookup(rows,'全部','雷楔')))

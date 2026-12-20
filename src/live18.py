@@ -1,4 +1,4 @@
-"""live17 — visual state + NPC policy for the original live12 client."""
+"""live18 — visual state + NPC policy for the original live12 client."""
 from dataclasses import dataclass, replace
 from pathlib import Path
 import cv2
@@ -895,7 +895,7 @@ def install_app(app):
             self.team_file.write_text(json.dumps([names,lead],ensure_ascii=False),encoding='utf8')
             load(names,lead)
         def launch(auto=False):
-            return lab.open_lab(app,root,(lineup,sync),
+            return lab.open_lab(app,root,(lineup,sync,self),
                 lambda win,code,msg:deck_import.start(app,self,root,win,code,msg),auto)
         self.deck_button=app.ttk.Button(tools,text='自动配队与导入',command=lambda:launch(True))
         self.deck_button.pack(side='left',padx=(0,8))
