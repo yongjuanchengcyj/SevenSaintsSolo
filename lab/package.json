@@ -1,0 +1,1 @@
+{"name":"solo-offline-lab","private":true,"type":"module","scripts":{"test":"node test.mjs"},"dependencies":{"@gi-tcg/assets-manager":"0.22.1","@gi-tcg/core":"0.22.1","@gi-tcg/data":"0.22.1","@gi-tcg/typings":"0.22.1","@gi-tcg/utils":"0.22.1"}}

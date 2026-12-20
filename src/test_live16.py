@@ -1,6 +1,6 @@
 """Offline checks. No desktop capture or real mouse input."""
 import policy as p
-import live15 as m
+import live16 as m
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
@@ -12,6 +12,16 @@ def check(assets,local=False):
         if not condition: raise AssertionError(name)
         ok.append(name)
     V=m.Vision(assets)
+    rows=m.lab.load_catalog()['rows']
+    if rows:
+        test('离线行动牌数据',len(list(m.lab.lookup(rows,'可入组行动牌','')))==489)
+        test('离线衍生卡搜索',any(r['id']==114031 for r in m.lab.lookup(rows,'全部','雷楔')))
+        sample=next(r['name'] for r in m.lab.lookup(rows,'可入组行动牌','') if r['name'] not in p.CARDS)
+        class OCR:
+            def read_text(self,frame,*args,**kwargs): return [frame]
+        test('识别扩展卡名',m.Vision.card_name(OCR(),(sample,.95))==sample)
+        test('拒绝低置信度',m.Vision.card_name(OCR(),(sample,.66)) is None)
+        test('兼容原版牌名',m.Vision.card_name(OCR(),('交给我吧！',.8))=='交给我吧')
     M=m.Member
     def board(first,*others,dice=None,target=None,hp=9,active=0):
         return m.Board(active,(first,)+ (others or (M(8,True),M(7,True))),
@@ -427,6 +437,11 @@ def check_sessions(test,end,vision):
             app.Duel=Match
             app.Vision=lambda path:vision
             ui=app.App(root)
+            win=m.lab.open_lab(app,root)
+            win.withdraw()
+            root.update_idletasks()
+            test('离线窗口',win.winfo_exists() and ui.lab_button.winfo_exists())
+            win.destroy()
             ui.slots[1].set('雷电将军')
             ui.start_button.invoke()
             test('界面拒绝重复选择',ui.worker is None and not games)

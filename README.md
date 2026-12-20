@@ -1,8 +1,43 @@
-# 七圣召唤助手 · live15
+# 七圣召唤助手 · live16
 
 Windows 上的 NPC 对局助手扩展。通过前台截图、模板匹配和 OCR 识别牌面，按当前状态选择出牌、换人、调和或结束回合。当前适配简体中文和 1440 × 900 客户区。
 
-## 快速开始
+## 离线对战与卡库
+
+打开助手里的「离线对战与卡库」，无需启动游戏。先用默认两局检查运行状态，再按需要增加局数。每两局交换先手，双方各自保持洗牌顺序和初始种子，下一对种子递增。若局数为奇数，最后一局由 A 先手。换牌、掷骰、抽牌等后续操作仍会改变随机序列的消耗。
+
+- 「查卡与技能」支持按编号、名称、效果或标签搜索。切到「全部」可以查衍生牌、状态和召唤物。角色详情包含技能及费用。
+- 「自定义牌组」可载入预设并按编号修改。每方独立填写 `characters` 三个不同角色、`lead` 首发位置（从左到右为 0、1、2）、`cards` 三十张行动牌。改完后在「离线对战」将对应一方选为「自定义」。程序检查数量、同名牌上限、天赋角色和阵营或元素要求。
+- 「策略」根据引擎预览评估伤害、治疗、召唤、切换、出牌和调和。双方只能依据各自收到的可见信息行动。「基础」在行动阶段只选技能和结束。两者均会换起手牌、选人、重投。特殊选项默认选首项，部分行动牌只有通用评分。预设共用 15 种通用牌各两张，方便比较阵容。
+- 「查看」可切换汇总和每局步骤。统计打出的牌和用于调和的牌，记录双方血量、召唤区与伤害事件。「结果目录」可找到每批的 `config.json`、`report.json` 和进度文件。点击「读取报告」可重新打开报告。
+- 离线策略独立于实战助手，没有训练或自动改写实战参数。对战结果适合比较给定牌组和策略，不能预测实际 NPC 胜率。
+
+采用 [GI-TCG](https://github.com/piovium/genius-invokation) 的 `@gi-tcg/core`、`@gi-tcg/data` 和中文元数据，锁定 0.22.1，对应引擎规则 v7.2.0。共 1,537 条数据，其中可入组角色 148 名、行动牌 489 张。覆盖范围以该版本可用数据为准。仅本地生成检索库，不下载卡图。实战中只扩展了牌名 OCR 的匹配词表，仍受截图分辨率、遮挡和模板覆盖影响。未适配实战操作的牌会记录名称并跳过，不自动打出或调和。
+
+### 单独运行离线测试
+
+使用 Node.js 24，在项目根目录执行以下命令。首次安装依赖需要网络。完成后即可断网运行，不需要 Windows 客户端或游戏文件。输出文件需使用未占用的文件名。
+
+```sh
+cd lab
+npm ci --ignore-scripts
+node test.mjs
+node cli.mjs catalog catalog.json
+node cli.mjs run sample.json report.json
+```
+
+在 Windows 上为下文构建出的客户端准备离线模块时，可在 `lab` 下继续运行以下 PowerShell 命令。确保使用独立安装的 Node.js 24。
+
+```powershell
+New-Item -ItemType Directory -Force ../dist/offline | Out-Null
+npx --yes esbuild@0.27.4 cli.mjs --bundle --platform=node --format=esm --outfile=../dist/offline/offline.mjs
+Copy-Item catalog.json, (Get-Command node.exe).Source, node_modules/@gi-tcg/core/LICENSE -Destination ../dist/offline
+```
+
+保留可执行文件同级的 `offline` 目录。引擎采用 AGPL-3.0，依赖许可见对应上游包。此仓库仅包含接入和测试代码，不包含生成的数据库、引擎包或运行时。
+
+
+## 实战快速开始
 
 1. 在游戏里组好牌组，进入 NPC 初始手牌画面。助手不会改动游戏内的牌组。
 2. 从助手窗口选择预设。核对**从左至右的角色顺序和首发位置**。第一次启动沿用雷草激化，之后读取上次开始时的选择。
@@ -29,19 +64,19 @@ Windows 上的 NPC 对局助手扩展。通过前台截图、模板匹配和 OCR
 
 ## 代码范围
 
-本仓库包含 live15 策略、界面扩展、19 张识别模板、构建脚本和回归测试。基础客户端 live12 提供窗口输入、OCR、基础技能和手牌规则。它的原始源码不在本仓库中，构建 Windows 程序需要自行持有对应的原版文件。程序不会自动下载客户端。
+本仓库包含 live16 策略、界面扩展、19 张识别模板、构建脚本和回归测试。基础客户端 live12 提供窗口输入、OCR、基础技能和手牌规则。它的原始源码不在本仓库中，构建 Windows 程序需要自行持有对应的原版文件。程序不会自动下载客户端。
 
-- `src/live15.py` 处理元素附着、冻结、角色切换、料理使用、窗口恢复与分局日志。
+- `src/live16.py` 处理元素附着、冻结、角色切换、料理使用、窗口恢复与分局日志。
 - `src/tactics.py` 定义角色、预设阵容、元素反应和召唤物结算估计。
-- `src/build_live15.py` 校验原版 SHA-256，将扩展和测试写入新的可执行文件，并拒绝覆盖已有文件。
-- `src/test_live15.py` 提供随程序运行的自检和本地场景回放。
+- `src/build_live16.py` 校验原版 SHA-256，将扩展和测试写入新的可执行文件，并拒绝覆盖已有文件。
+- `src/test_live16.py` 提供随程序运行的自检和本地场景回放。
 - `scripts/ci.py` 在独立环境中测试扩展、模板及构建流程。
 
 ## 持续集成
 
-推送、拉取请求和手动触发都会运行 GitHub Actions。Windows 和 Linux 使用 Python 3.13 检查源码与 PNG 文件，利用合成归档测试打包流程，并用最小的 live12 接口替身测试真实的 live15 决策分支。Linux 作业生成源码压缩包，保留 14 天。云端任务无须额外密钥，不运行游戏，不上传本地数据。
+推送、拉取请求和手动触发都会运行 GitHub Actions。Windows 和 Linux 使用 Python 3.13 检查源码与 PNG 文件，利用合成归档测试打包流程，并用最小的 live12 接口替身测试真实的 live16 决策分支。Linux 作业生成源码压缩包，保留 14 天。云端任务无须额外密钥，不运行游戏，不上传本地数据。
 
-本地执行同样的检查，只需要 Python 3.13 标准库。
+两套系统还使用 Node.js 24 运行卡库、组牌检查、换先手、同种子复现和自定义牌组测试。离线模块的测试命令见上文。以下检查只需要 Python 3.13 标准库。
 
 ```sh
 python -B -X utf8 scripts/ci.py
@@ -54,11 +89,11 @@ python -B -X utf8 scripts/ci.py
 ```powershell
 $base = '..\live12\SevenSaintsSolo.exe'
 New-Item -ItemType Directory -Force dist | Out-Null
-py -3.13 src/build_live15.py $base dist/SevenSaintsSolo.exe
+py -3.13 src/build_live16.py $base dist/SevenSaintsSolo.exe
 if ($LASTEXITCODE -ne 0) { throw '构建失败' }
 $p = Start-Process .\dist\SevenSaintsSolo.exe -ArgumentList '--self-test' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw '自检失败' }
-Get-Content "$env:LOCALAPPDATA\SevenSaintsSolo\live15-test.txt" -Encoding UTF8
+Get-Content "$env:LOCALAPPDATA\SevenSaintsSolo\live16-test.txt" -Encoding UTF8
 ```
 
 完整回放还需要本地私有样本。将环境变量 `SOLO_REPLAY_DIR` 指向包含 `jean`、`fire`、`electro`、`kaeya`、`roll` 和 `settlement` 六个子目录的样本根目录，再使用 `--replay-local`。帧编号与预期状态见测试脚本。请勿提交截图、运行日志、统计表、本地路径或账号信息。

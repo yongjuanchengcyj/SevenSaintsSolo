@@ -1,4 +1,4 @@
-"""live15 — visual state + NPC policy for the original live12 client."""
+"""live16 — visual state + NPC policy for the original live12 client."""
 from dataclasses import dataclass, replace
 from pathlib import Path
 import cv2
@@ -10,6 +10,7 @@ import time
 import logging
 import json
 import tactics as t
+import offline_ui as lab
 from queue import Empty
 from windows_game import GameUnavailable
 
@@ -64,6 +65,16 @@ def reroll_elements(active,party,dice):
     return set(dice)-keep
 
 class Vision(vision.Vision):
+    def card_name(self,frame):
+        titles=self.read_text(frame,(310,100,617,151),line=True)+self.read_text(frame,(305,87,695,158))
+        for text,score in titles:
+            if score>=0.68:
+                name=lab.normalized(text)
+                if name in p.CARDS: return name
+                found=lab.load_catalog()['titles'].get(name)
+                if found: return found
+        return None
+
     def summons(self,frame,ours):
         result=[]
         for slot in range(4):
@@ -559,6 +570,12 @@ def choose(board,ctx,hand):
     return move
 
 class Duel(duel.Duel):
+    def scan_hand(self):
+        hand=super().scan_hand()
+        extra=[c.name for c in hand if c.name not in p.CARDS]
+        if extra: self.report('已识别，尚无实战策略，跳过出牌与调和  '+'、'.join(extra))
+        return [c for c in hand if c.name in p.CARDS]
+
     def use_card(self,board,card):
         effect=p.CARDS[card.name]
         if effect.kind not in FOODS:
@@ -860,11 +877,13 @@ def install_app(app):
 
     def init(self,root):
         base_init(self,root)
-        root.geometry('710x510')
-        root.minsize(675,465)
+        root.geometry('740x560')
+        root.minsize(700,515)
         body=self.start_button.master.master
         title=body.winfo_children()[1]
         title.configure(text='按游戏中从左到右的顺序选择角色。进入 NPC 初始手牌后开始，按 F8 停止。')
+        self.lab_button=app.ttk.Button(body,text='离线对战与卡库',command=lambda:lab.open_lab(app,root))
+        self.lab_button.pack(before=self.start_button.master,anchor='w',pady=(0,6))
         box=app.ttk.Frame(body)
         box.pack(before=self.start_button.master,fill='x',pady=(0,12))
         self.lineup_boxes=[]

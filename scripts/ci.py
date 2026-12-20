@@ -15,14 +15,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
-import build_live15 as builder
+import build_live16 as builder
 
 ASSETS = ["aura-cryo", "aura-pyro", "frozen-live", "face-agent", "face-barbara",
           "face-bennett", "face-kaeya", "face-mona", "face-mona2"]
 ASSETS += ["summon-"+name for name in ("0","1","2","3","shield","eye","cat","ring","mirror","field")]
 FILES = ["README.md", "LICENSE", ".github/workflows/ci.yml", ".gitattributes","src/tactics.py",
-         ".gitignore", "scripts/ci.py", "src/build_live15.py", "src/test_live15.py",
-         "src/live15.py"] + ["src/assets/" + n + ".png" for n in ASSETS]
+         ".gitignore", "scripts/ci.py", "src/build_live16.py", "src/test_live16.py",
+         "src/live16.py"] + ["src/assets/" + n + ".png" for n in ASSETS]
+
+
+FILES += ["src/offline_ui.py"] + ["lab/"+name for name in
+          ("db.mjs","bot.mjs","sim.mjs","cli.mjs","test.mjs","sample.json","package.json","package-lock.json")]
 
 
 def check_files():
@@ -97,7 +101,7 @@ def check_builder():
 
 
 def check_strategy():
-    # Only replace live12 interfaces. All tested branches run src/live15.py.
+    # Only replace live12 interfaces. All tested branches run src/live16.py.
     from types import SimpleNamespace as NS
     @dataclass(frozen=True)
     class Member:
@@ -142,7 +146,13 @@ def check_strategy():
         NAMES=("雷电将军","刻晴","柯莱"), skills=lambda *args:[], choose=unexpected,
         tuning_choice=lambda b,c,h,s:h), vision=NS(Vision=object), duel=NS(Duel=object),
         cv2=NS(), numpy=NS(), windows_game=NS(GameUnavailable=RuntimeError))
-    import live15 as m
+    import live16 as m
+    m.lab.CACHE={"titles":{"新牌":"新牌"}}
+    probe=NS(read_text=lambda frame,*a,**kw:[frame])
+    assert m.Vision.card_name(probe,(" 新牌！",.9))=="新牌"
+    assert m.Vision.card_name(probe,("新牌",.6)) is None
+    assert m.Vision.card_name(probe,("cake",.8))=="cake"
+    m.lab.CACHE=None
     def decide(board, names, **kwargs):
         hand = [NS(name=n,point=(i,0)) for i,n in enumerate(names)]
         return m.select(board,Context(**kwargs),hand)[0]
