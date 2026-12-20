@@ -30,6 +30,10 @@ jobs:
       - name: Check catalog and seeded matches
         working-directory: lab
         run: node test.mjs
+      - name: Verify full pool, collection limits, import controls and sharing
+        run: |
+          node lab/cli.mjs catalog lab/catalog.json
+          python -B -X utf8 scripts/check_decks.py
       - name: Check strategy, templates and build script
         run: python -B -X utf8 scripts/ci.py
       - name: Archive verified source

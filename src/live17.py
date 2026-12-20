@@ -1,4 +1,4 @@
-"""live16 — visual state + NPC policy for the original live12 client."""
+"""live17 — visual state + NPC policy for the original live12 client."""
 from dataclasses import dataclass, replace
 from pathlib import Path
 import cv2
@@ -11,6 +11,7 @@ import logging
 import json
 import tactics as t
 import offline_ui as lab
+import deck_import
 from queue import Empty
 from windows_game import GameUnavailable
 
@@ -882,8 +883,24 @@ def install_app(app):
         body=self.start_button.master.master
         title=body.winfo_children()[1]
         title.configure(text='按游戏中从左到右的顺序选择角色。进入 NPC 初始手牌后开始，按 F8 停止。')
-        self.lab_button=app.ttk.Button(body,text='离线对战与卡库',command=lambda:lab.open_lab(app,root))
-        self.lab_button.pack(before=self.start_button.master,anchor='w',pady=(0,6))
+        tools=app.ttk.Frame(body)
+        tools.pack(before=self.start_button.master,fill='x',pady=(0,6))
+        self.deck_busy=False
+        def lineup():
+            return tuple(w.get() for w in self.slots),self.leader.current()
+        def sync(names,lead):
+            if self.worker is not None: raise ValueError('请先停止对局')
+            names,lead=t.lineup(names,lead)
+            self.team_file.parent.mkdir(exist_ok=True,parents=True)
+            self.team_file.write_text(json.dumps([names,lead],ensure_ascii=False),encoding='utf8')
+            load(names,lead)
+        def launch(auto=False):
+            return lab.open_lab(app,root,(lineup,sync),
+                lambda win,code,msg:deck_import.start(app,self,root,win,code,msg),auto)
+        self.deck_button=app.ttk.Button(tools,text='自动配队与导入',command=lambda:launch(True))
+        self.deck_button.pack(side='left',padx=(0,8))
+        self.lab_button=app.ttk.Button(tools,text='离线对战与卡库',command=launch)
+        self.lab_button.pack(side='left')
         box=app.ttk.Frame(body)
         box.pack(before=self.start_button.master,fill='x',pady=(0,12))
         self.lineup_boxes=[]
@@ -919,6 +936,9 @@ def install_app(app):
                 if widget.instate(['disabled']): widget.configure(state='readonly')
 
     def start(self,mode):
+        if self.deck_busy:
+            self.report('请先结束牌组导入')
+            return
         if self.worker and self.worker.is_alive():
             return
         try:

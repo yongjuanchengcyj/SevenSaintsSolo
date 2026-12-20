@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+from planner import deck_page
 
 ROOT = Path(sys.executable).resolve().parent/'offline'
 CACHE = None
@@ -73,12 +74,13 @@ def detail(m):
             yield '    召唤物    '+' / '.join('、'.join(x) or '无' for x in s['summons'])
         if i in changes: yield '    '+'    '.join(changes[i])
 
-def open_lab(app,root):
+def open_lab(app,root,client=None,dispatch=None,auto=False):
     tk,ttk=app.tk,app.ttk
     data=load_catalog()
     win=tk.Toplevel(root)
     win.title('七圣召唤 · 离线测试与卡库    '+data['version'])
-    win.geometry('880x615')
+    win.geometry('940x655')
+    win.minsize(850,575)
     book=ttk.Notebook(win)
     book.pack(fill='both',expand=True,padx=12,pady=12)
     if not data['rows']:
@@ -118,6 +120,8 @@ def open_lab(app,root):
     sim=tab('离线对战')
     cards=tab('查卡与技能')
     editor=tab('自定义牌组')
+    decktab=tab('自动配队')
+    inventory=tab('我的卡牌')
     top=bar(cards)
     category=combo(top,['可入组行动牌','全部','角色',*TYPES,'召唤物','状态','出战状态','附属物'],14)
     place(ttk.Label(top,text='名称、编号、效果'))
@@ -175,6 +179,15 @@ def open_lab(app,root):
             e.insert('end',json.dumps(presets[t.get()],ensure_ascii=False))
         button(row,'载入预设',fill)
         fill()
+    def use_deck(i,deck):
+        editors[i].delete('1.0','end')
+        editors[i].insert('end',json.dumps(deck))
+        teams[i].set('自定义')
+        book.select(sim)
+    generate=deck_page(app,book,decktab,inventory,data,client,use_deck,dispatch,ROOT)
+    if auto:
+        book.select(decktab)
+        generate()
     row=bar(sim)
     def number(label,value):
         place(ttk.Label(row,text=label))

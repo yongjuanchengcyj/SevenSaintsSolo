@@ -1,6 +1,6 @@
 """Offline checks. No desktop capture or real mouse input."""
 import policy as p
-import live16 as m
+import live17 as m
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
@@ -13,6 +13,18 @@ def check(assets,local=False):
         ok.append(name)
     V=m.Vision(assets)
     rows=m.lab.load_catalog()['rows']
+    if rows:
+        import planner
+        plan=planner.Planner(m.lab.load_catalog())
+        test('配队全卡库',len(plan.all_heroes)==148 and len(plan.actions)==489)
+        for mode in planner.MODES:
+            names,why,deck=plan.generate(mode)
+            test('配队 '+mode,len(set(names))==3 and len(deck['cards'])==30)
+            if mode!='全卡库':
+                test('实战规则覆盖 '+mode,all(m.lab.normalized(plan.rows[i]['name']) in p.CARDS for i in deck['cards']))
+        test('分享码回读',len(planner.share(m.lab.ROOT,deck)['code'])>30)
+        m.deck_import.check_import()
+        test('牌组页面保护',True)
     if rows:
         test('离线行动牌数据',len(list(m.lab.lookup(rows,'可入组行动牌','')))==489)
         test('离线衍生卡搜索',any(r['id']==114031 for r in m.lab.lookup(rows,'全部','雷楔')))

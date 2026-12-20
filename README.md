@@ -1,6 +1,25 @@
-# 七圣召唤助手 · live16
+# 七圣召唤助手 · live17
 
 Windows 上的 NPC 对局助手扩展。通过前台截图、模板匹配和 OCR 识别牌面，按当前状态选择出牌、换人、调和或结束回合。当前适配简体中文和 1440 × 900 客户区。
+
+## 自动配队与游戏导入
+
+在主界面点「自动配队与导入」，默认从本版全卡库中选 3 名角色和 30 张行动牌。程序先按元素组合保留候选，综合考虑反应、召唤物、治疗、穿透、充能、速切和实战策略支持，再根据费用、天赋归属、元素共鸣和收藏数量挑牌。评分是启发式估计，没有穷举所有牌组或证明最优。
+
+- 可以固定左、中、右任一位置和首发。全卡库可选 148 名角色和 489 张行动牌，其他范围优先使用实战助手已适配的 10 名角色和牌名。全卡库推荐中标为「手动」的牌仍需自己使用。
+- 「我的卡牌」默认视为满额，实际收藏需手动修正。按名称或编号搜索，选择 0、1、2 张。选中推荐表的「缺一张」会减少该牌可用数量并重新组牌。收藏仅在本机保存到 `deck-stock.json`。
+- 「试打 A 方」和「试打 B 方」会把完整牌组直接填到自定义页。「同步助手阵容」设置主窗口角色、站位和首发。游戏分享码只携带角色及行动牌，不指定首发，也不能指定随机起手。
+- 「复制分享码」使用上游 `staticEncode` 并回读核对全部 33 张牌。导入后请以游戏显示的缺牌情况为准。游戏客户端可能比本地规则更新。
+
+### 导入到原神
+
+1. 在游戏内新建空白牌组，确认右上角为 0/3 和 0/30。也可以从右上角的「…」先打开「使用分享码导入牌组」弹窗。
+2. 在助手配队页点「导入原神」，这会把分享码放到剪贴板。4 秒内切回原神并保持前台。程序检查权限及空白计数，尝试打开导入菜单、粘贴和导入。F8 可停止。
+3. 游戏显示预览后核对角色、数量和缺牌提示，自行确认保存。助手不会点击保存或购买。菜单或文字无法确认时会停止，可在游戏弹窗点「粘贴」和「导入」。
+4. Windows 不允许普通权限进程向管理员游戏发送模拟输入。遇到权限不匹配时请使用手动粘贴，或让助手与游戏在相同权限下运行。无需更改系统安全设置。
+
+识别区域按简体中文 1440 × 900 窗口校准。权限、布局、动画和 OCR 均会影响结果。自动导入路径已做模拟页面测试，实际游戏端仍需现场确认。
+
 
 ## 离线对战与卡库
 
@@ -23,6 +42,7 @@ cd lab
 npm ci --ignore-scripts
 node test.mjs
 node cli.mjs catalog catalog.json
+python -B -X utf8 ../scripts/check_decks.py
 node cli.mjs run sample.json report.json
 ```
 
@@ -31,6 +51,7 @@ node cli.mjs run sample.json report.json
 ```powershell
 New-Item -ItemType Directory -Force ../dist/offline | Out-Null
 npx --yes esbuild@0.27.4 cli.mjs --bundle --platform=node --format=esm --outfile=../dist/offline/offline.mjs
+npx --yes esbuild@0.27.4 share.mjs --bundle --platform=node --format=esm --outfile=../dist/offline/share.mjs
 Copy-Item catalog.json, (Get-Command node.exe).Source, node_modules/@gi-tcg/core/LICENSE -Destination ../dist/offline
 ```
 
@@ -64,17 +85,17 @@ Copy-Item catalog.json, (Get-Command node.exe).Source, node_modules/@gi-tcg/core
 
 ## 代码范围
 
-本仓库包含 live16 策略、界面扩展、19 张识别模板、构建脚本和回归测试。基础客户端 live12 提供窗口输入、OCR、基础技能和手牌规则。它的原始源码不在本仓库中，构建 Windows 程序需要自行持有对应的原版文件。程序不会自动下载客户端。
+本仓库包含 live17 策略、界面扩展、19 张识别模板、构建脚本和回归测试。基础客户端 live12 提供窗口输入、OCR、基础技能和手牌规则。它的原始源码不在本仓库中，构建 Windows 程序需要自行持有对应的原版文件。程序不会自动下载客户端。
 
-- `src/live16.py` 处理元素附着、冻结、角色切换、料理使用、窗口恢复与分局日志。
+- `src/live17.py` 处理元素附着、冻结、角色切换、料理使用、窗口恢复与分局日志。
 - `src/tactics.py` 定义角色、预设阵容、元素反应和召唤物结算估计。
-- `src/build_live16.py` 校验原版 SHA-256，将扩展和测试写入新的可执行文件，并拒绝覆盖已有文件。
-- `src/test_live16.py` 提供随程序运行的自检和本地场景回放。
+- `src/build_live17.py` 校验原版 SHA-256，将扩展和测试写入新的可执行文件，并拒绝覆盖已有文件。
+- `src/test_live17.py` 提供随程序运行的自检和本地场景回放。
 - `scripts/ci.py` 在独立环境中测试扩展、模板及构建流程。
 
 ## 持续集成
 
-推送、拉取请求和手动触发都会运行 GitHub Actions。Windows 和 Linux 使用 Python 3.13 检查源码与 PNG 文件，利用合成归档测试打包流程，并用最小的 live12 接口替身测试真实的 live16 决策分支。Linux 作业生成源码压缩包，保留 14 天。云端任务无须额外密钥，不运行游戏，不上传本地数据。
+推送、拉取请求和手动触发都会运行 GitHub Actions。Windows 和 Linux 使用 Python 3.13 检查源码与 PNG 文件，利用合成归档测试打包流程，并用最小的 live12 接口替身测试真实的 live17 决策分支。Linux 作业生成源码压缩包，保留 14 天。云端任务无须额外密钥，不运行游戏，不上传本地数据。
 
 两套系统还使用 Node.js 24 运行卡库、组牌检查、换先手、同种子复现和自定义牌组测试。离线模块的测试命令见上文。以下检查只需要 Python 3.13 标准库。
 
@@ -89,11 +110,11 @@ python -B -X utf8 scripts/ci.py
 ```powershell
 $base = '..\live12\SevenSaintsSolo.exe'
 New-Item -ItemType Directory -Force dist | Out-Null
-py -3.13 src/build_live16.py $base dist/SevenSaintsSolo.exe
+py -3.13 src/build_live17.py $base dist/SevenSaintsSolo.exe
 if ($LASTEXITCODE -ne 0) { throw '构建失败' }
 $p = Start-Process .\dist\SevenSaintsSolo.exe -ArgumentList '--self-test' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw '自检失败' }
-Get-Content "$env:LOCALAPPDATA\SevenSaintsSolo\live16-test.txt" -Encoding UTF8
+Get-Content "$env:LOCALAPPDATA\SevenSaintsSolo\live17-test.txt" -Encoding UTF8
 ```
 
 完整回放还需要本地私有样本。将环境变量 `SOLO_REPLAY_DIR` 指向包含 `jean`、`fire`、`electro`、`kaeya`、`roll` 和 `settlement` 六个子目录的样本根目录，再使用 `--replay-local`。帧编号与预期状态见测试脚本。请勿提交截图、运行日志、统计表、本地路径或账号信息。

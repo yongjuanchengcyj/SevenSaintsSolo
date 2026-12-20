@@ -17,11 +17,11 @@ def bootstrap(raw):
     original=marshal.loads(raw)
     if 'live12' not in original.co_consts:
         raise ValueError('Version mismatch')
-    original=original.replace(co_consts=tuple('live16' if v=='live12' else v for v in original.co_consts))
+    original=original.replace(co_consts=tuple('live17' if v=='live12' else v for v in original.co_consts))
     # Pin the exact sources at build time. The executable never loads loose
     # Python scripts from the desktop or working directory.
     sources={name:(HERE/(name+'.py')).read_text(encoding='utf8')
-             for name in ('tactics','offline_ui','live16','test_live16')}
+             for name in ('tactics','planner','deck_import','offline_ui','live17','test_live17')}
     for name,data in sources.items():
         compile(data,name+'.py','exec')
     start="""
@@ -34,8 +34,10 @@ def _embedded(name,source):
     exec(compile(source,mod.__file__,'exec'),mod.__dict__)
     return mod
 _embedded('tactics',TACTICS)
-_embedded('offline_ui',UI16)
-_patch=_embedded('live16',SRC16)
+_embedded('planner',PLAN17)
+_embedded('deck_import',IMPORT17)
+_embedded('offline_ui',UI17)
+_patch=_embedded('live17',SRC17)
 _patch.install()
 _app=types.ModuleType('solo_app')
 _app.__file__=__file__
@@ -45,12 +47,12 @@ _patch.install_app(_app)
 if '--self-test' in sys.argv or '--replay-local' in sys.argv:
     logdir=Path(os.environ['LOCALAPPDATA'])/'SevenSaintsSolo'
     logdir.mkdir(exist_ok=True,parents=True)
-    with (logdir/'live16-test.txt').open('w',encoding='utf8') as fp:
+    with (logdir/'live17-test.txt').open('w',encoding='utf8') as fp:
         try:
-            checks=_embedded('test_live16',TEST16).check(Path(__file__).parent/'assets','--replay-local' in sys.argv)
+            checks=_embedded('test_live17',TEST17).check(Path(__file__).parent/'assets','--replay-local' in sys.argv)
             if '--self-test' not in sys.argv: sys.argv.append('--self-test')
             _app.main()
-            print('live16 OK',len(checks),'checks + live12 self-test',file=fp)
+            print('live17 OK',len(checks),'checks + live12 self-test',file=fp)
             print(*checks,sep='\\n',file=fp)
         except Exception:
             import traceback
@@ -59,7 +61,7 @@ if '--self-test' in sys.argv or '--replay-local' in sys.argv:
 else:
     _app.main()
 """
-    data='TACTICS='+repr(sources['tactics'])+'\nUI16='+repr(sources['offline_ui'])+'\nSRC16='+repr(sources['live16'])+'\nTEST16='+repr(sources['test_live16'])+'\nAPP12='+repr(marshal.dumps(original))+'\n'+start
+    data='TACTICS='+repr(sources['tactics'])+'\nPLAN17='+repr(sources['planner'])+'\nIMPORT17='+repr(sources['deck_import'])+'\nUI17='+repr(sources['offline_ui'])+'\nSRC17='+repr(sources['live17'])+'\nTEST17='+repr(sources['test_live17'])+'\nAPP12='+repr(marshal.dumps(original))+'\n'+start
     return marshal.dumps(compile(data,'app.py','exec'))
 
 def build(source,destination):

@@ -13,11 +13,15 @@
 !.github/workflows/ci.yml
 scripts/*
 !scripts/ci.py
+!scripts/check_decks.py
 src/*
-!src/live16.py
+!src/live17.py
 !src/offline_ui.py
 !/lab/
 lab/*
+!src/planner.py
+!src/deck_import.py
+!lab/share.mjs
 !lab/db.mjs
 !lab/bot.mjs
 !lab/sim.mjs
@@ -27,8 +31,8 @@ lab/*
 !lab/package-lock.json
 !lab/sample.json
 !src/tactics.py
-!src/build_live16.py
-!src/test_live16.py
+!src/build_live17.py
+!src/test_live17.py
 !src/assets/
 src/assets/*
 !src/assets/aura-*.png
